@@ -24,7 +24,7 @@
       </nav>
       <div class="sidebar-bottom">
         <router-link class="nav-link" :to="{ path: '/', hash: '#recent-tools' }" title="最近使用" @click="closeMobile"><Clock3 :size="18" /><span>最近使用</span></router-link>
-        <a class="nav-link" href="https://blog.7ys.top/" target="_blank" rel="noopener" title="返回博客"><ArrowUpRight :size="18" /><span>返回博客</span></a>
+        <a class="nav-link" :href="blogUrl" target="_blank" rel="noopener" title="返回博客"><ArrowUpRight :size="18" /><span>返回博客</span></a>
         <button class="nav-link sidebar-toggle" :aria-label="collapsed ? '展开导航' : '收起导航'" :title="collapsed ? '展开导航' : '收起导航'" @click="collapsed = !collapsed"><PanelLeftClose v-if="!collapsed" :size="18" /><PanelLeftOpen v-else :size="18" /><span>收起导航</span></button>
       </div>
     </aside>
@@ -42,6 +42,7 @@ import { commandPaletteOpen } from './composables/useCommands.js'
 import CommandPalette from './components/CommandPalette.vue'
 import AppToast from './components/AppToast.vue'
 const route = useRoute(), mobileOpen = ref(false), sidebar = ref(null), menuButton = ref(null), expanded = ref([categories[1]])
+const blogUrl = import.meta.env.VITE_BLOG_URL || 'https://blog.7ys.top/'
 const media = window.matchMedia('(max-width: 768px)'), isMobile = ref(media.matches)
 function onViewportChange(event) { isMobile.value = event.matches; if (!event.matches) mobileOpen.value = false }
 onMounted(() => media.addEventListener('change', onViewportChange))

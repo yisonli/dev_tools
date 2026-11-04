@@ -38,18 +38,21 @@
         </article>
       </div>
     </section>
+    <ContentSlot v-if="contentEnabled" slot-id="tools.home.bottom" />
   </section>
 </template>
 
 <script>
 import { Star } from '@lucide/vue'
 import { tools } from '../toolCatalog'
+import ContentSlot from './content/ContentSlot.vue'
+import { contentEnabled } from '../content/index.js'
 
 export default {
   name: 'ToolHome',
-  components: { Star },
+  components: { Star, ContentSlot },
   data() {
-    return { tools, favoritePaths: this.readPaths('dev-tools-favorites') }
+    return { tools, contentEnabled, favoritePaths: this.readPaths('dev-tools-favorites') }
   },
   computed: {
     favoriteTools() {

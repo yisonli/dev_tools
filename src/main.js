@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './App.vue'
 import './style.css'
+import { getContentRuntime } from './content/index.js'
 
 const routes = [
   { path: '/diff', component: () => import('./components/tools/DiffTool.vue'), meta: { title: '差异对比' } },
@@ -33,5 +34,6 @@ const router = createRouter({
 })
 
 const app = createApp(App)
+getContentRuntime()
 app.use(router)
 app.mount('#app')

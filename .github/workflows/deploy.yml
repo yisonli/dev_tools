@@ -37,6 +37,8 @@ jobs:
 
       - name: 构建独立域名站点
         run: npm run build
+        env:
+          VITE_CONTENT_API_URL: ${{ vars.SITE_CONTENT_API_URL || 'https://content.7ys.top' }}
 
       - name: 上传 Pages 产物
         uses: actions/upload-pages-artifact@v3
