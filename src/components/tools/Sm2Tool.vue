@@ -18,7 +18,7 @@
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">
               公钥 (Public Key)
-              <span class="text-xs text-gray-500">128字符十六进制（不含04前缀）</span>
+              <span class="text-xs text-gray-500">十六进制，可直接粘贴 CloudVeil 返回的 secret</span>
             </label>
             <textarea
               v-model="publicKey"
@@ -65,7 +65,7 @@
               <option value="asn1">ASN.1编码 (国密标准)</option>
             </select>
             <p class="text-xs text-gray-500 mt-1">
-              自动识别Go/Java/前端密文格式
+              自动模式加密输出普通密文，解密时识别普通密文和 ASN.1
             </p>
           </div>
 
@@ -74,13 +74,14 @@
             <label class="block text-sm font-medium text-gray-700 mb-2">
               点序列化模式
             </label>
-            <select v-model="pointMarshalMode" class="input-field">
-              <option value="uncompressed">非压缩模式</option>
-              <option value="compressed">压缩模式</option>
-              <option value="hybrid">混合模式</option>
+            <select v-model="pointMarshalMode" class="input-field" :disabled="cipherEncoding === 'asn1'">
+              <option value="uncompressed">非压缩模式（04 前缀）</option>
+              <option value="compressed">压缩模式（02/03 前缀）</option>
+              <option value="hybrid">混合模式（06/07 前缀）</option>
+              <option value="raw">无前缀（兼容旧版）</option>
             </select>
             <p class="text-xs text-gray-500 mt-1">
-              自动检测/ASN.1编码时此项不生效
+              自动解密识别点格式，ASN.1 使用独立的 X、Y 坐标
             </p>
           </div>
 
@@ -89,12 +90,12 @@
             <label class="block text-sm font-medium text-gray-700 mb-2">
               密文拼接顺序
             </label>
-            <select v-model="cipherSplicing" class="input-field">
+            <select v-model="cipherSplicing" class="input-field" :disabled="cipherEncoding === 'asn1'">
               <option value="C1C3C2">C1C3C2 (新标准)</option>
               <option value="C1C2C3">C1C2C3 (旧标准)</option>
             </select>
             <p class="text-xs text-gray-500 mt-1">
-              自动检测/ASN.1编码时此项不生效
+              普通密文加解密使用所选顺序，ASN.1 固定使用 C1C3C2
             </p>
           </div>
         </div>
@@ -249,10 +250,8 @@
         <h4 class="font-semibold text-blue-800 mb-2">使用说明：</h4>
         <ul class="text-sm text-blue-700 space-y-1">
           <li>• SM2是中国国密标准，基于椭圆曲线的非对称加密算法</li>
-          <li>• <strong>密文编码方式</strong>：自动检测模式可智能识别不同来源的密文格式（推荐）；ASN.1为国密标准格式；普通编码为原始hex拼接（兼容Go tjfoc/gmsm等）</li>
-          <li>• <strong>点序列化模式</strong>：控制C1点的表示方式，自动检测/ASN.1编码时自动忽略（C1.x和C1.y分开存储）</li>
-          <li>• <strong>密文拼接顺序</strong>：C1C3C2为新标准（推荐），C1C2C3为旧标准</li>
-          <li>• 公钥长度为128个十六进制字符（不含04前缀），私钥长度为64个十六进制字符</li>
+          <li>• <strong>CloudVeil OpenAPI 登录</strong>：粘贴 getSecret 返回的 data.secret，使用默认配置（自动检测、非压缩模式、C1C3C2）分别加密账号和密码，将两个结果填入 account 和 password。</li>
+          <li>• 私钥使用 64 个十六进制字符。</li>
           <li>• 数字签名支持用户标识，默认为"1234567812345678"</li>
           <li>• 签名验证自动识别 raw R||S（128字符）和 ASN.1 DER 两种格式</li>
           <li>• 所有操作在本地完成，密钥和数据不会发送到服务器</li>
@@ -265,8 +264,7 @@
 <script>
 import { sm2 } from 'sm-crypto'
 import {
-  sm2EncryptFull, sm2DecryptFull,
-  normalizeSignature, normalizeSignatureToDer, detectSignatureFormat
+  sm2EncryptFull, sm2DecryptFull, detectSignatureFormat
 } from '../../utils/sm2-asn1'
 
 export default {

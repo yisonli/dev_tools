@@ -6,6 +6,14 @@
 
 import { sm2 } from 'sm-crypto'
 
+const HEX = /^(?:[0-9a-f]{2})+$/i
+const C1_PREFIX_MODE = {
+  '02': 'compressed', '03': 'compressed',
+  '04': 'uncompressed',
+  '06': 'hybrid', '07': 'hybrid',
+}
+const C1_LENGTH = { compressed: 66, uncompressed: 130, hybrid: 130, raw: 128 }
+
 // ========== 基础工具 ==========
 
 function leftPad(input, num) {
@@ -39,6 +47,7 @@ function derDecodeLength(hex, offset) {
 
 function derEncodeInteger(hex) {
   if (hex.length % 2 !== 0) hex = '0' + hex
+  hex = hex.replace(/^(?:00)+(?=[0-9a-f]{2})/i, '')
   const firstByte = parseInt(hex.substr(0, 2), 16)
   if (firstByte >= 0x80) hex = '00' + hex
   const lenBytes = hex.length / 2
@@ -69,48 +78,36 @@ export function sm2EncodeAsn1(c1x, c1y, c3, c2) {
  * 从 ASN.1 DER 格式解析 SM2 密文各部分
  */
 export function sm2DecodeAsn1(asn1Hex) {
+  if (!HEX.test(asn1Hex)) throw new Error('ASN.1 密文必须为十六进制')
   let pos = 0
 
-  if (asn1Hex.substr(pos, 2) !== '30') {
-    throw new Error('ASN.1 解析错误：期望 SEQUENCE')
+  function readField(tag) {
+    if (asn1Hex.slice(pos, pos + 2) !== tag) throw new Error('ASN.1 密文字段格式错误')
+    const lengthByte = parseInt(asn1Hex.slice(pos + 2, pos + 4), 16)
+    if (lengthByte === 0x80 || lengthByte > 0x84) throw new Error('ASN.1 密文长度无效')
+    const { length, nextOffset } = derDecodeLength(asn1Hex, pos + 2)
+    pos = nextOffset + length * 2
+    if (!Number.isSafeInteger(pos) || pos > asn1Hex.length) throw new Error('ASN.1 密文长度无效')
+    return asn1Hex.slice(nextOffset, pos)
   }
-  pos += 2
-  const seqLen = derDecodeLength(asn1Hex, pos)
-  pos = seqLen.nextOffset
 
-  // C1.x
-  if (asn1Hex.substr(pos, 2) !== '02') throw new Error('ASN.1 解析错误：期望 INTEGER for C1.x')
-  pos += 2
-  const xLen = derDecodeLength(asn1Hex, pos)
-  pos = xLen.nextOffset
-  let c1x = asn1Hex.substr(pos, xLen.length * 2)
-  pos += xLen.length * 2
-  c1x = c1x.replace(/^00/, '')
+  function readCoordinate() {
+    const value = readField('02')
+    const coordinate = value.replace(/^(?:00)+(?=[0-9a-f]{2})/i, '')
+    if (!value || parseInt(value.slice(0, 2), 16) >= 0x80 || coordinate.length > 64) {
+      throw new Error('ASN.1 密文坐标无效')
+    }
+    return coordinate.padStart(64, '0')
+  }
 
-  // C1.y
-  if (asn1Hex.substr(pos, 2) !== '02') throw new Error('ASN.1 解析错误：期望 INTEGER for C1.y')
-  pos += 2
-  const yLen = derDecodeLength(asn1Hex, pos)
-  pos = yLen.nextOffset
-  let c1y = asn1Hex.substr(pos, yLen.length * 2)
-  pos += yLen.length * 2
-  c1y = c1y.replace(/^00/, '')
-
-  // C3
-  if (asn1Hex.substr(pos, 2) !== '04') throw new Error('ASN.1 解析错误：期望 OCTET STRING for C3')
-  pos += 2
-  const hashLen = derDecodeLength(asn1Hex, pos)
-  pos = hashLen.nextOffset
-  const c3 = asn1Hex.substr(pos, hashLen.length * 2)
-  pos += hashLen.length * 2
-
-  // C2
-  if (asn1Hex.substr(pos, 2) !== '04') throw new Error('ASN.1 解析错误：期望 OCTET STRING for C2')
-  pos += 2
-  const cipherLen = derDecodeLength(asn1Hex, pos)
-  pos = cipherLen.nextOffset
-  const c2 = asn1Hex.substr(pos, cipherLen.length * 2)
-
+  const sequence = readField('30')
+  if (pos !== asn1Hex.length) throw new Error('ASN.1 密文长度无效')
+  pos -= sequence.length
+  const c1x = readCoordinate()
+  const c1y = readCoordinate()
+  const c3 = readField('04')
+  const c2 = readField('04')
+  if (pos !== asn1Hex.length || c3.length !== 64 || !c2) throw new Error('ASN.1 密文长度无效')
   return { c1x, c1y, c3, c2 }
 }
 
@@ -120,19 +117,12 @@ export function sm2DecodeAsn1(asn1Hex) {
  * 压缩 C1 点
  * @param {string} c1x - x坐标 (64字符hex)
  * @param {string} c1y - y坐标 (64字符hex)
- * @param {string} mode - 'compressed' | 'hybrid'
+ * @param {string} mode - 'uncompressed' | 'compressed' | 'hybrid' | 'raw'
  * @returns {string} 压缩后的C1 hex
  */
 export function compressC1Point(c1x, c1y, mode) {
-  const _BigInt = (typeof globalThis !== 'undefined' && globalThis.BigInt) || (typeof window !== 'undefined' && window.BigInt)
-  const y = _BigInt ? _BigInt('0x' + c1y) : null
-  let yIsEven
-  if (y !== null) {
-    yIsEven = y % 2n === 0n
-  } else {
-    // fallback: 检查最后一个hex字符
-    yIsEven = parseInt(c1y.slice(-1), 16) % 2 === 0
-  }
+  if (mode === 'raw') return c1x + c1y
+  const yIsEven = parseInt(c1y.slice(-1), 16) % 2 === 0
 
   if (mode === 'compressed') {
     const prefix = yIsEven ? '02' : '03'
@@ -152,52 +142,31 @@ export function compressC1Point(c1x, c1y, mode) {
  * @returns {{ c1x: string, c1y: string }}
  */
 export function decompressC1Point(c1Hex) {
-  // 去掉可能存在的 04/02/03/06/07 前缀来判断格式
-  const prefix = c1Hex.substring(0, 2)
+  const prefix = c1Hex.slice(0, 2)
+  const mode = C1_PREFIX_MODE[prefix]
 
-  if (prefix === '04') {
-    // 非压缩：04 + x(64) + y(64)
-    const raw = c1Hex.substring(2)
-    return { c1x: raw.substring(0, 64), c1y: raw.substring(64, 128) }
-  }
-
-  if (prefix === '06' || prefix === '07') {
-    // 混合：06/07 + x(64) + y(64)
-    const raw = c1Hex.substring(2)
-    return { c1x: raw.substring(0, 64), c1y: raw.substring(64, 128) }
-  }
-
-  if (prefix === '02' || prefix === '03') {
-    // 压缩：02/03 + x(64)，需要从 x 计算 y
-    const xHex = c1Hex.substring(2)
-    // 使用 sm2 的曲线来解压
-    const fullPoint = decompressPointFromCurve(c1Hex)
-    return { c1x: xHex, c1y: fullPoint.y }
-  }
-
-  // 无前缀，假设是原始拼接 128 字符
+  // 旧版密文的 x 坐标也可能恰好以点前缀开头。
   if (c1Hex.length === 128) {
-    return { c1x: c1Hex.substring(0, 64), c1y: c1Hex.substring(64) }
+    return { c1x: c1Hex.slice(0, 64), c1y: c1Hex.slice(64) }
+  }
+  if (!mode || c1Hex.length !== C1_LENGTH[mode]) throw new Error('无法识别的 C1 点格式')
+  if (mode === 'compressed') {
+    const { x, y } = decompressPointFromCurve(c1Hex)
+    return { c1x: x, c1y: y }
   }
 
-  throw new Error('无法识别的 C1 点格式')
+  const c1x = c1Hex.slice(2, 66)
+  const c1y = c1Hex.slice(66)
+  if (mode === 'hybrid' && compressC1Point(c1x, c1y, mode) !== c1Hex) {
+    throw new Error('混合 C1 点的前缀与坐标不匹配')
+  }
+  return { c1x, c1y }
 }
 
 /**
- * 利用 sm-crypto 曲线从压缩公钥还原完整点
+ * 从压缩点的横坐标和前缀还原纵坐标
  */
 function decompressPointFromCurve(compressedHex) {
-  // sm-crypto 的 generateKeyPairHex 导出的公钥是 04 + x + y 格式
-  // 我们需要利用曲线方程 y² = x³ + ax + b (mod p) 从 x 计算 y
-  // 通过访问 sm-crypto 内部的 curve 对象
-
-  // 构造完整公钥让 sm-crypto 的 curve 解析
-  // 由于 sm-crypto 的 doDecrypt 内部使用 '04' + c1 来解码点
-  // 我们可以利用这个特性：传入压缩格式，让 curve.decodePointHex 处理
-
-  // 但 sm-crypto 内部的 decodePointHex 可能不支持压缩格式
-  // 所以我们手动实现解压
-
   const prefix = compressedHex.substring(0, 2)
   const xHex = compressedHex.substring(2)
 
@@ -222,7 +191,7 @@ function decompressPointFromCurve(compressedHex) {
 
   // 根据前缀选择正确的 y 值
   const yIsEven = y % 2n === 0n
-  const wantEven = prefix === '02' || prefix === '06'
+  const wantEven = prefix === '02'
 
   if (yIsEven !== wantEven) {
     y = p - y
@@ -265,14 +234,8 @@ export function detectCipherFormat(cipherHex) {
 
   // 进一步验证：尝试 ASN.1 解析
   try {
-    const parsed = sm2DecodeAsn1(cipherHex)
-    // 验证解析出的字段长度是否合理
-    if (parsed.c1x.length >= 60 && parsed.c1x.length <= 66 &&
-        parsed.c1y.length >= 60 && parsed.c1y.length <= 66 &&
-        parsed.c3.length === 64) {
-      return 'asn1'
-    }
-    return 'plain'
+    const { c1x, c1y } = sm2DecodeAsn1(cipherHex)
+    return sm2.verifyPublicKey('04' + c1x + c1y) ? 'asn1' : 'plain'
   } catch {
     return 'plain'
   }
@@ -368,8 +331,8 @@ export function normalizeSignatureToDer(sigHex) {
  * @param {string} msg - 明文
  * @param {string} publicKey - 公钥 (hex)
  * @param {object} options
- * @param {string} options.cipherEncoding - 'plain' | 'asn1'
- * @param {string} options.pointMarshalMode - 'uncompressed' | 'compressed' | 'hybrid'
+ * @param {string} options.cipherEncoding - 'auto' | 'plain' | 'asn1'
+ * @param {string} options.pointMarshalMode - 'uncompressed' | 'compressed' | 'hybrid' | 'raw'
  * @param {string} options.cipherSplicing - 'C1C3C2' | 'C1C2C3'
  * @returns {string} 加密后的密文 hex
  */
@@ -378,39 +341,26 @@ export function sm2EncryptFull(msg, publicKey, {
   pointMarshalMode = 'uncompressed',
   cipherSplicing = 'C1C3C2'
 } = {}) {
-  const mode = cipherSplicing === 'C1C2C3' ? 0 : 1
-  const encrypted = sm2.doEncrypt(msg, publicKey, mode)
-  if (!encrypted) throw new Error('加密失败')
+  if (!msg.length) throw new Error('请输入明文')
+  const key = publicKey.trim().toLowerCase()
+  if (!HEX.test(key)) throw new Error('公钥必须为十六进制')
+  const { c1x: keyX, c1y: keyY } = decompressC1Point(key)
+  const uncompressedKey = '04' + keyX + keyY
+  if (!sm2.verifyPublicKey(uncompressedKey)) throw new Error('无效的 SM2 公钥')
 
-  // 解析原始密文（sm-crypto 始终输出非压缩格式）
-  const c1x = encrypted.substr(0, 64)
-  const c1y = encrypted.substr(64, 64)
-  let c3, c2
-
-  if (cipherSplicing === 'C1C2C3') {
-    // C1(128) + C2(变长) + C3(64)
-    c2 = encrypted.substr(128, encrypted.length - 128 - 64)
-    c3 = encrypted.substr(encrypted.length - 64)
-  } else {
-    // C1(128) + C3(64) + C2(变长)
-    c3 = encrypted.substr(128, 64)
-    c2 = encrypted.substr(128 + 64)
-  }
-
-  // 应用点序列化模式
-  const c1Compressed = compressC1Point(c1x, c1y, pointMarshalMode)
+  // sm-crypto 的内部格式为无点前缀的 C1C3C2。
+  const encrypted = sm2.doEncrypt(msg, uncompressedKey, 1)
+  const c1x = encrypted.slice(0, 64)
+  const c1y = encrypted.slice(64, 128)
+  const c3 = encrypted.slice(128, 192)
+  const c2 = encrypted.slice(192)
 
   if (cipherEncoding === 'asn1') {
     // ASN.1 编码：始终使用 x, y 分开存储
     return sm2EncodeAsn1(c1x, c1y, c3, c2)
-  } else {
-    // 普通编码：按拼接顺序输出（无04前缀，兼容Go/Java raw格式）
-    if (cipherSplicing === 'C1C2C3') {
-      return c1x + c1y + c2 + c3
-    } else {
-      return c1x + c1y + c3 + c2
-    }
   }
+  const c1 = compressC1Point(c1x, c1y, pointMarshalMode)
+  return c1 + (cipherSplicing === 'C1C2C3' ? c2 + c3 : c3 + c2)
 }
 
 /**
@@ -418,8 +368,8 @@ export function sm2EncryptFull(msg, publicKey, {
  * @param {string} cipherText - 密文 (hex)
  * @param {string} privateKey - 私钥 (hex)
  * @param {object} options
- * @param {string} options.cipherEncoding - 'plain' | 'asn1'
- * @param {string} options.pointMarshalMode - 'uncompressed' | 'compressed' | 'hybrid'
+ * @param {string} options.cipherEncoding - 'auto' | 'plain' | 'asn1'
+ * @param {string} options.pointMarshalMode - 'uncompressed' | 'compressed' | 'hybrid' | 'raw'
  * @param {string} options.cipherSplicing - 'C1C3C2' | 'C1C2C3'
  * @returns {string} 解密后的明文
  */
@@ -428,55 +378,47 @@ export function sm2DecryptFull(cipherText, privateKey, {
   pointMarshalMode = 'uncompressed',
   cipherSplicing = 'C1C3C2'
 } = {}) {
-  let c1x, c1y, c3, c2
-
-  // 自动检测格式
-  const encoding = cipherEncoding === 'auto' ? detectCipherFormat(cipherText.trim()) : cipherEncoding
+  const hex = cipherText.trim().toLowerCase()
+  const key = privateKey.trim()
+  if (!HEX.test(hex)) throw new Error('密文必须为十六进制')
+  if (!/^[0-9a-f]{1,64}$/i.test(key)) throw new Error('私钥必须为十六进制')
+  const encoding = cipherEncoding === 'auto' ? detectCipherFormat(hex) : cipherEncoding
+  const invalidCipher = '密文校验失败，请检查私钥、密文格式和拼接顺序'
 
   if (encoding === 'asn1') {
-    // ASN.1 解码
-    const parsed = sm2DecodeAsn1(cipherText.trim())
-    c1x = parsed.c1x
-    c1y = parsed.c1y
-    c3 = parsed.c3
-    c2 = parsed.c2
-  } else {
-    // 普通编码：根据点模式和拼接顺序解析
-    const c1Len = getC1Length(pointMarshalMode)
-
-    // 先提取 C1 并解压
-    const c1Raw = cipherText.substr(0, c1Len)
-    const decompressed = decompressC1Point(c1Raw)
-    c1x = decompressed.c1x
-    c1y = decompressed.c1y
-
-    const rest = cipherText.substr(c1Len)
-
-    if (cipherSplicing === 'C1C2C3') {
-      // C2(变长) + C3(64)
-      c2 = rest.substr(0, rest.length - 64)
-      c3 = rest.substr(rest.length - 64)
-    } else {
-      // C3(64) + C2(变长)
-      c3 = rest.substr(0, 64)
-      c2 = rest.substr(64)
-    }
+    const { c1x, c1y, c3, c2 } = sm2DecodeAsn1(hex)
+    const plainText = decryptParts(c1x, c1y, c3, c2, key)
+    if (plainText) return plainText
+    throw new Error(invalidCipher)
   }
 
-  // 重组为 sm-crypto 可识别的格式：C1(128) + C3(64) + C2(变长)
-  const rawCipher = c1x + c1y + c3 + c2
-  const mode = cipherSplicing === 'C1C2C3' ? 0 : 1
-  return sm2.doDecrypt(rawCipher, privateKey, 1) // 始终用 C1C3C2 解密（内部格式）
+  const prefixMode = C1_PREFIX_MODE[hex.slice(0, 2)]
+  const modes = ['raw']
+  // 点前缀可能与旧版无前缀密文的首字节碰撞，以 C3 校验确定解析是否成功。
+  if (prefixMode && (cipherEncoding === 'auto' || prefixMode === pointMarshalMode)) {
+    modes.unshift(prefixMode)
+  }
+  for (const mode of modes) {
+    const length = C1_LENGTH[mode]
+    if (hex.length <= length + 64) continue
+    let point
+    try {
+      point = decompressC1Point(hex.slice(0, length))
+    } catch {
+      continue
+    }
+    const rest = hex.slice(length)
+    const c2First = cipherSplicing === 'C1C2C3'
+    const c3 = c2First ? rest.slice(-64) : rest.slice(0, 64)
+    const c2 = c2First ? rest.slice(0, -64) : rest.slice(64)
+    const plainText = decryptParts(point.c1x, point.c1y, c3, c2, key)
+    if (plainText) return plainText
+  }
+  throw new Error(invalidCipher)
 }
 
-/**
- * 获取 C1 在不同点模式下的 hex 长度
- */
-function getC1Length(pointMarshalMode) {
-  switch (pointMarshalMode) {
-    case 'compressed': return 66   // prefix(2) + x(64)
-    case 'hybrid': return 130      // prefix(2) + x(64) + y(64)
-    case 'uncompressed':
-    default: return 128            // x(64) + y(64)
-  }
+function decryptParts(c1x, c1y, c3, c2, privateKey) {
+  const c1 = c1x + c1y
+  if (!sm2.verifyPublicKey('04' + c1)) return ''
+  return sm2.doDecrypt(c1 + c3 + c2, privateKey, 1)
 }
