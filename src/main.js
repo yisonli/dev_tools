@@ -21,6 +21,7 @@ const routes = [
   { path: '/timestamp', component: () => import('./components/tools/TimestampTool.vue'), meta: { title: '时间戳转换' } },
   { path: '/regex', component: () => import('./components/tools/RegexTool.vue'), meta: { title: '正则表达式' } },
   { path: '/password', component: () => import('./components/tools/PasswordTool.vue'), meta: { title: '密码生成器' } },
+  { path: '/2fa', component: () => import('./components/tools/TwoFactorTool.vue'), meta: { title: '2FA 验证码' } },
   { path: '/hash', component: () => import('./components/tools/HashTool.vue'), meta: { title: '哈希摘要' } },
   { path: '/jwt', component: () => import('./components/tools/JwtTool.vue'), meta: { title: 'JWT 解析' } },
   { path: '/uuid', component: () => import('./components/tools/UuidTool.vue'), meta: { title: 'UUID 生成器' } },

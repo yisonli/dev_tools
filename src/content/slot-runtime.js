@@ -123,7 +123,8 @@ export function createContentRuntime({ apiBase, siteId }) {
       if (stopped || navigating || !current || control?.playlist?.length < 2 || container.hidden) return
       navigating = true; previous.disabled = next.disabled = true; status.textContent = ''
       try {
-        const data = await request('/public/v1/navigation', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ siteId, slotId, direction, creativeId: current.id, revision: control.revision }) })
+        const device = matchMedia('(max-width: 767px)').matches ? 'mobile' : 'desktop'
+        const data = await request('/public/v1/navigation', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ siteId, slotId, device, direction, creativeId: current.id, revision: control.revision }) })
         if (stopped) return
         if (absorb(data)) { control = data; current = null; presentation = '' }
       } catch {

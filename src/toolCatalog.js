@@ -23,6 +23,7 @@ export const tools = [
   { name: '条形码', path: '/barcode', category: '图码', description: '条形码生成与图片识别', icon: Barcode },
   { name: '时间戳', path: '/timestamp', category: '常用', description: '时间戳、时区和批量转换', icon: CalendarClock },
   { name: '密码生成器', path: '/password', category: '常用', description: '生成可配置的随机密码', icon: KeyRound },
+  { name: '2FA 验证码', path: '/2fa', category: '常用', description: '用密钥生成每 30 秒自动刷新的动态验证码', aliases: '2fa totp otp authenticator 两步验证 二步验证 双重认证', icon: ShieldCheck },
   { name: 'UUID', path: '/uuid', category: '常用', description: '安全生成 UUID v4', icon: ScanLine },
 ]
 
