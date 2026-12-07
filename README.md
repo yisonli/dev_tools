@@ -102,6 +102,8 @@ npm run preview -- --base /dev_tools/
 
 仓库的 Pages 来源应设置为 **GitHub Actions**。推送到 `main` 会触发 `.github/workflows/deploy.yml`，构建独立域名版本并部署；自定义域名在仓库 Pages 设置中配置，DNS 的 CNAME 指向对应的 GitHub Pages 域名；校验通过后启用 HTTPS。
 
+发布分为构建上传和部署两步。部署会等待本次运行上传的 `github-pages` 产物出现在 Actions 列表中；若超时，请查看部署日志中的产物 ID，并重新运行整个发布工作流。
+
 生产构建内置 CSP 和 `no-referrer` 页面策略。GitHub Pages 不支持由仓库设置任意响应头；如在可配置的托管平台部署，请添加 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`，并用响应头发送等效 CSP（可额外加 `frame-ancestors 'none'`）。
 
 ## 测试
