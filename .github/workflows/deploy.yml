@@ -25,20 +25,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: 设置 Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "18"
+          node-version: '24'
           cache: npm
 
       - name: 安装依赖
         run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm test
+      - run: bash .github/scripts/install-gitleaks.sh
 
       - name: 构建独立域名站点
         run: npm run build
-        env:
-          VITE_CONTENT_API_URL: ${{ vars.SITE_CONTENT_API_URL || 'https://content.7ys.top' }}
+      - run: gitleaks dir --config .gitleaks.toml --redact dist
 
       - name: 上传 Pages 产物
         uses: actions/upload-pages-artifact@v3

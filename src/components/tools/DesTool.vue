@@ -2,9 +2,9 @@
   <div class="max-w-4xl mx-auto">
     <div class="bg-white rounded-lg shadow-lg p-6">
       <div class="mb-6">
-        <h2 class="text-2xl font-bold text-gray-800 mb-2">DES 加密/解密</h2>
+        <h2 class="text-2xl font-bold text-gray-800 mb-2">DES / 3DES 加密与解密（旧版兼容）</h2>
         <p class="text-gray-600">
-          DES（Data Encryption Standard）是一种对称加密算法，支持DES和3DES加密。注意：DES安全性较低，建议使用AES。
+          DES 和 3DES 仅用于兼容已有数据。新数据请使用 AES-GCM。
         </p>
       </div>
 
@@ -17,8 +17,8 @@
               加密算法
             </label>
             <select v-model="algorithm" class="input-field">
-              <option value="DES">DES</option>
-              <option value="TripleDES">3DES</option>
+              <option value="DES">DES（旧版兼容）</option>
+              <option value="TripleDES">3DES（旧版兼容）</option>
             </select>
           </div>
           <div>
@@ -27,7 +27,7 @@
             </label>
             <select v-model="mode" class="input-field">
               <option value="CBC">CBC</option>
-              <option value="ECB">ECB</option>
+              <option value="ECB">ECB（旧版兼容，不安全）</option>
               <option value="CFB">CFB</option>
               <option value="OFB">OFB</option>
             </select>
@@ -45,7 +45,7 @@
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">
-              输出格式
+              密文格式（输入和输出）
             </label>
             <select v-model="outputFormat" class="input-field">
               <option value="Base64">Base64</option>
@@ -76,7 +76,7 @@
           <div v-if="mode !== 'ECB'">
             <label class="block text-sm font-medium text-gray-700 mb-2">
               初始向量 (IV)
-              <span class="text-xs text-gray-500">8字节</span>
+              <span class="text-xs text-gray-500">必填，8 字节 UTF-8</span>
             </label>
             <input
               v-model="encryptIv"
@@ -109,7 +109,7 @@
             ></textarea>
           </div>
 
-          <div v-if="encryptError" class="text-red-600 text-sm">
+          <div v-if="encryptError" role="alert" class="text-red-600 text-sm">
             {{ encryptError }}
           </div>
 
@@ -159,6 +159,7 @@
           <div v-if="mode !== 'ECB'">
             <label class="block text-sm font-medium text-gray-700 mb-2">
               初始向量 (IV)
+              <span class="text-xs text-gray-500">必填，8 字节 UTF-8</span>
             </label>
             <input
               v-model="decryptIv"
@@ -191,7 +192,7 @@
             ></textarea>
           </div>
 
-          <div v-if="decryptError" class="text-red-600 text-sm">
+          <div v-if="decryptError" role="alert" class="text-red-600 text-sm">
             {{ decryptError }}
           </div>
 
@@ -234,6 +235,7 @@
             生成随机密钥
           </button>
           <button
+            v-if="mode !== 'ECB'"
             @click="generateRandomIv"
             class="btn btn-secondary text-sm"
           >
@@ -257,8 +259,7 @@
           <div>
             <h4 class="font-semibold text-yellow-800">安全警告</h4>
             <p class="text-sm text-yellow-700 mt-1">
-              DES算法因密钥长度较短（56位）已被认为不够安全，容易被暴力破解。推荐使用AES算法进行新项目的加密需求。
-              3DES相对安全但性能较差，同样建议使用AES替代。
+              DES 和 3DES 均不适用于新的加密用途。这些旧模式不验证密文完整性，不能可靠检测错误密钥或篡改；ECB 还会暴露数据中的重复模式。
             </p>
           </div>
         </div>
@@ -270,10 +271,9 @@
         <ul class="text-sm text-blue-700 space-y-1">
           <li>• DES密钥长度：8字节（64位，实际56位有效）</li>
           <li>• 3DES密钥长度：16字节或24字节</li>
-          <li>• IV长度：8字节（ECB模式不需要IV）</li>
-          <li>• CBC模式最常用，ECB模式安全性较低</li>
+          <li>• 除 ECB 外，必须手动输入原 IV 或为兼容加密生成 IV。若旧版加密时省略了 IV，请手动输入 8 个 ASCII 数字 0。</li>
+          <li>• 解密旧版数据时，请选择与加密时一致的算法、模式、填充和密文格式。</li>
           <li>• 所有操作在本地完成，密钥和数据不会发送到服务器</li>
-          <li>• 建议优先使用AES算法替代DES</li>
         </ul>
       </div>
     </div>
@@ -282,6 +282,7 @@
 
 <script>
 import CryptoJS from 'crypto-js'
+import { copyText, notify } from '../../utils/clipboard.js'
 
 export default {
   name: 'DesTool',
@@ -317,6 +318,7 @@ export default {
     encryptText() {
       try {
         this.encryptError = ''
+        this.encryptedText = ''
         
         if (!this.plainText || !this.encryptKey) {
           this.encryptError = '请输入明文和密钥'
@@ -324,13 +326,17 @@ export default {
         }
 
         // 验证密钥长度
-        if (!this.validateKeyLength(this.encryptKey)) {
+        if (!this.validateKeyLength(this.encryptKey, 'encryptError')) {
           return
         }
 
         // 准备密钥和IV
         const key = CryptoJS.enc.Utf8.parse(this.encryptKey)
-        const iv = this.mode !== 'ECB' ? CryptoJS.enc.Utf8.parse(this.encryptIv || '00000000') : undefined
+        const iv = this.mode !== 'ECB' ? CryptoJS.enc.Utf8.parse(this.encryptIv) : undefined
+        if (iv && iv.sigBytes !== 8) {
+          this.encryptError = '请输入 8 字节 UTF-8 的 IV。'
+          return
+        }
 
         // 获取加密模式和填充方式
         const mode = CryptoJS.mode[this.mode]
@@ -361,9 +367,8 @@ export default {
           this.encryptedText = encrypted.ciphertext.toString()
         }
         
-      } catch (error) {
-        console.error('加密错误:', error)
-        this.encryptError = '加密失败：' + error.message
+      } catch {
+        this.encryptError = '加密失败，请检查输入。'
         this.encryptedText = ''
       }
     },
@@ -371,6 +376,7 @@ export default {
     decryptText() {
       try {
         this.decryptError = ''
+        this.decryptedText = ''
         
         if (!this.cipherText || !this.decryptKey) {
           this.decryptError = '请输入密文和密钥'
@@ -378,13 +384,17 @@ export default {
         }
 
         // 验证密钥长度
-        if (!this.validateKeyLength(this.decryptKey)) {
+        if (!this.validateKeyLength(this.decryptKey, 'decryptError')) {
           return
         }
 
         // 准备密钥和IV
         const key = CryptoJS.enc.Utf8.parse(this.decryptKey)
-        const iv = this.mode !== 'ECB' ? CryptoJS.enc.Utf8.parse(this.decryptIv || '00000000') : undefined
+        const iv = this.mode !== 'ECB' ? CryptoJS.enc.Utf8.parse(this.decryptIv) : undefined
+        if (iv && iv.sigBytes !== 8) {
+          this.decryptError = '请输入 8 字节 UTF-8 的 IV。'
+          return
+        }
 
         // 获取加密模式和填充方式
         const mode = CryptoJS.mode[this.mode]
@@ -400,12 +410,20 @@ export default {
           config.iv = iv
         }
 
+        const text = this.cipherText.trim()
+        const hex = this.outputFormat === 'Hex'
+        const bytes = hex ? CryptoJS.enc.Hex.parse(text) : CryptoJS.enc.Base64.parse(text)
+        if (!text || (hex ? text.length % 2 !== 0 || /[^0-9a-f]/i.test(text) : bytes.toString(CryptoJS.enc.Base64) !== text)) {
+          this.decryptError = '旧版密文格式无效，请检查 Base64 或 Hex 选项。'
+          return
+        }
+        const ciphertext = CryptoJS.lib.CipherParams.create({ ciphertext: bytes })
         // 执行解密
         let decrypted
         if (this.algorithm === 'DES') {
-          decrypted = CryptoJS.DES.decrypt(this.cipherText, key, config)
+          decrypted = CryptoJS.DES.decrypt(ciphertext, key, config)
         } else {
-          decrypted = CryptoJS.TripleDES.decrypt(this.cipherText, key, config)
+          decrypted = CryptoJS.TripleDES.decrypt(ciphertext, key, config)
         }
         
         this.decryptedText = decrypted.toString(CryptoJS.enc.Utf8)
@@ -414,24 +432,23 @@ export default {
           this.decryptError = '解密失败：请检查密钥、IV或密文格式'
         }
         
-      } catch (error) {
-        console.error('解密错误:', error)
-        this.decryptError = '解密失败：' + error.message
+      } catch {
+        this.decryptError = '解密失败，请检查密钥、IV、填充和密文格式。'
         this.decryptedText = ''
       }
     },
     
-    validateKeyLength(key) {
+    validateKeyLength(key, errorField) {
       const keyBytes = new TextEncoder().encode(key).length
       
       if (this.algorithm === 'DES') {
         if (keyBytes !== 8) {
-          this.encryptError = this.decryptError = 'DES密钥必须是8字节长度'
+          this[errorField] = 'DES密钥必须是8字节长度'
           return false
         }
       } else { // TripleDES
         if (keyBytes !== 16 && keyBytes !== 24) {
-          this.encryptError = this.decryptError = '3DES密钥必须是16字节或24字节长度'
+          this[errorField] = '3DES密钥必须是16字节或24字节长度'
           return false
         }
       }
@@ -440,48 +457,35 @@ export default {
     },
     
     generateRandomKey() {
-      const keyLength = this.algorithm === 'DES' ? 8 : 16
-      const key = CryptoJS.lib.WordArray.random(keyLength).toString().substring(0, keyLength)
-      this.encryptKey = key
-      this.decryptKey = key
+      try {
+        const bytes = this.algorithm === 'DES' ? 8 : 16
+        const key = CryptoJS.lib.WordArray.random(bytes / 2).toString()
+        this.encryptKey = key
+        this.decryptKey = key
+      } catch {
+        notify('无法生成随机密钥。', 'error')
+      }
     },
-    
+
     generateRandomIv() {
-      const iv = CryptoJS.lib.WordArray.random(8).toString().substring(0, 8)
-      this.encryptIv = iv
-      this.decryptIv = iv
+      if (this.mode === 'ECB') return
+      try {
+        const iv = CryptoJS.lib.WordArray.random(4).toString()
+        this.encryptIv = iv
+        this.decryptIv = iv
+      } catch {
+        notify('无法生成随机 IV。', 'error')
+      }
     },
     
     testWithExample() {
-      if (this.algorithm === 'DES') {
-        this.encryptKey = 'mydeskey'
-        this.decryptKey = 'mydeskey'
-      } else {
-        this.encryptKey = 'my3deskeyfor1234'
-        this.decryptKey = 'my3deskeyfor1234'
-      }
-      this.encryptIv = '12345678'
-      this.decryptIv = '12345678'
+      this.generateRandomKey()
+      this.generateRandomIv()
       this.plainText = '这是一个DES加密测试'
     },
     
-    async copyEncrypted() {
-      try {
-        await navigator.clipboard.writeText(this.encryptedText)
-        this.showNotification('加密结果已复制到剪贴板')
-      } catch (error) {
-        console.error('复制失败:', error)
-      }
-    },
-    
-    async copyDecrypted() {
-      try {
-        await navigator.clipboard.writeText(this.decryptedText)
-        this.showNotification('解密结果已复制到剪贴板')
-      } catch (error) {
-        console.error('复制失败:', error)
-      }
-    },
+    copyEncrypted() { return copyText(this.encryptedText) },
+    copyDecrypted() { return copyText(this.decryptedText) },
     
     clearEncrypt() {
       this.plainText = ''
@@ -494,33 +498,18 @@ export default {
       this.decryptedText = ''
       this.decryptError = ''
     },
-    
-    showNotification(message) {
-      const notification = document.createElement('div')
-      notification.textContent = message
-      notification.className = 'fixed top-4 right-4 bg-green-500 text-white px-4 py-2 rounded-lg shadow-lg z-50'
-      document.body.appendChild(notification)
-      
-      setTimeout(() => {
-        document.body.removeChild(notification)
-      }, 2000)
+    resetResults() {
+      this.encryptedText = ''
+      this.decryptedText = ''
+      this.encryptError = ''
+      this.decryptError = ''
     }
   },
   watch: {
-    algorithm() {
-      // 算法改变时清空结果
-      this.encryptedText = ''
-      this.decryptedText = ''
-      this.encryptError = ''
-      this.decryptError = ''
-    },
-    mode() {
-      // 模式改变时清空结果
-      this.encryptedText = ''
-      this.decryptedText = ''
-      this.encryptError = ''
-      this.decryptError = ''
-    }
+    algorithm: 'resetResults',
+    mode: 'resetResults',
+    padding: 'resetResults',
+    outputFormat: 'resetResults'
   }
 }
 </script>

@@ -1,0 +1,8 @@
+# Historical DES demo keys and bundled PEM formatting code. Exact findings only.
+c561b6b2024d5e6286db141915d76939b062d18c:assets/index-cb2620ac.js:generic-api-key:61
+b7a41665baef9b5f2aa3b4c4b0837f1721f0b903:src/components/tools/DesTool.vue:generic-api-key:460
+b7a41665baef9b5f2aa3b4c4b0837f1721f0b903:src/components/tools/DesTool.vue:generic-api-key:461
+b6a68ba0da043759f186bd2d05335862f9a2693c:assets/index-89be28ce.js:generic-api-key:61
+b6a68ba0da043759f186bd2d05335862f9a2693c:assets/index-89be28ce.js:private-key:53
+5b5fe19f8427b05002880cb2e5af1a8ed1e23478:assets/index-4f4ab0c5.js:private-key:50
+5b5fe19f8427b05002880cb2e5af1a8ed1e23478:assets/index-4f4ab0c5.js:generic-api-key:58

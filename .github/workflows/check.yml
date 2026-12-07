@@ -1,6 +1,8 @@
 name: 验证工具箱
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,15 +11,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash .github/scripts/install-gitleaks.sh
+      - run: gitleaks git --redact --log-opts='--all' .
       - uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: npm run test:e2e:project
+      - run: gitleaks dir --config .gitleaks.toml --redact dist
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "JSEncrypt emits PEM wrappers around keys generated at runtime; this literal contains code, not key material."
+condition = "AND"
+paths = ['''(?:^|/)dist(?:-project)?/assets/RsaTool-[\w-]+\.js$''']
+regexTarget = "secret"
+regexes = ['''^-----BEGIN RSA PRIVATE KEY-----\s*`;return [a-zA-Z_$][\w$]*\+=[a-zA-Z_$][\w$]*\.wordwrap\(this\.getPrivateBaseKeyB64\(\)\)\+`\s*`,[a-zA-Z_$][\w$]*\+="-----END RSA PRIVATE KEY-----$''']

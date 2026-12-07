@@ -42,7 +42,6 @@
             {{ isGenerating ? '生成中...' : '生成密钥对' }}
           </button>
           <select v-model="keySize" class="input-field w-auto">
-            <option value="1024">1024位</option>
             <option value="2048">2048位</option>
             <option value="4096">4096位</option>
           </select>
@@ -287,7 +286,7 @@
           <li>• RSA签名：使用私钥签名，公钥验证</li>
           <li>• 密钥长度建议使用2048位或4096位</li>
           <li>• RSA加密有长度限制，明文长度不能超过密钥长度减去padding长度</li>
-          <li>• 适用于加密少量数据或对称密钥交换</li>
+          <li>• 此处加解密使用 PKCS#1 v1.5，仅用于旧系统兼容。新系统请使用 RSA-OAEP 或经过审查的混合加密方案。</li>
           <li>• 所有操作在本地完成，密钥不会发送到服务器</li>
         </ul>
       </div>
@@ -339,8 +338,7 @@ export default {
         this.privateKey = crypt.getPrivateKey()
         
         this.showNotification('密钥对生成成功')
-      } catch (error) {
-        console.error('密钥生成错误:', error)
+      } catch {
         this.showNotification('密钥生成失败', 'error')
       } finally {
         this.isGenerating = false
@@ -366,9 +364,8 @@ export default {
           this.encryptError = '加密失败：可能是明文过长或公钥格式错误'
         }
         
-      } catch (error) {
-        console.error('加密错误:', error)
-        this.encryptError = '加密失败：' + error.message
+      } catch {
+        this.encryptError = '加密失败：请检查明文长度和公钥格式。'
       }
     },
     
@@ -391,9 +388,8 @@ export default {
           this.decryptError = '解密失败：请检查密文格式和私钥'
         }
         
-      } catch (error) {
-        console.error('解密错误:', error)
-        this.decryptError = '解密失败：' + error.message
+      } catch {
+        this.decryptError = '解密失败：请检查密文格式和私钥。'
       }
     },
     
@@ -416,9 +412,8 @@ export default {
           this.signError = '签名失败：请检查私钥格式'
         }
         
-      } catch (error) {
-        console.error('签名错误:', error)
-        this.signError = '签名失败：' + error.message
+      } catch {
+        this.signError = '签名失败：请检查私钥格式。'
       }
     },
     
@@ -437,9 +432,8 @@ export default {
         
         this.verifyResult = verify.verify(this.verifyText, this.verifySignature, 'sha256')
         
-      } catch (error) {
-        console.error('验证错误:', error)
-        this.verifyError = '验证失败：' + error.message
+      } catch {
+        this.verifyError = '验证失败：请检查公钥和签名格式。'
       }
     },
     
@@ -471,8 +465,8 @@ export default {
       try {
         await navigator.clipboard.writeText(this.encryptedText)
         this.showNotification('加密结果已复制到剪贴板')
-      } catch (error) {
-        console.error('复制失败:', error)
+      } catch {
+        this.showNotification('复制失败', 'error')
       }
     },
     
@@ -480,8 +474,8 @@ export default {
       try {
         await navigator.clipboard.writeText(this.decryptedText)
         this.showNotification('解密结果已复制到剪贴板')
-      } catch (error) {
-        console.error('复制失败:', error)
+      } catch {
+        this.showNotification('复制失败', 'error')
       }
     },
     
@@ -489,8 +483,8 @@ export default {
       try {
         await navigator.clipboard.writeText(this.signature)
         this.showNotification('签名已复制到剪贴板')
-      } catch (error) {
-        console.error('复制失败:', error)
+      } catch {
+        this.showNotification('复制失败', 'error')
       }
     },
     

@@ -11,8 +11,26 @@ function resolveBase(mode) {
   return './'
 }
 
+const contentSecurityPolicy = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:", "font-src 'self'", "worker-src 'self' blob:",
+  "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "object-src 'none'",
+].join('; ')
+
+const staticSecurityPolicy = {
+  name: 'static-security-policy',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: html => ({
+      html: html.replace(/\r\n/g, '\n'),
+      tags: [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: contentSecurityPolicy }, injectTo: 'head-prepend' }],
+    }),
+  },
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [vue()],
+  plugins: [vue(), staticSecurityPolicy],
   optimizeDeps: { include: ['yaml', 'diff'] },
   base: resolveBase(mode),
   build: {
@@ -27,7 +45,9 @@ export default defineConfig(({ mode }) => ({
     },
   },
   server: {
+    host: '127.0.0.1',
     port: 3000,
     open: true,
   },
+  preview: { headers: { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' } },
 }))

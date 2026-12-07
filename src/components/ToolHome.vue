@@ -38,7 +38,10 @@
         </article>
       </div>
     </section>
-    <ContentSlot v-if="contentEnabled" slot-id="tools.home.bottom" />
+    <template v-if="contentEnabled">
+      <p class="text-sm text-gray-500">开发预览内容位会向配置的内容服务发送会话、素材互动及曝光请求，并可能携带该服务的 Cookie；不发送工具输入。</p>
+      <ContentSlot slot-id="tools.home.bottom" />
+    </template>
   </section>
 </template>
 

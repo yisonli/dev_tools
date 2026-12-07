@@ -1,6 +1,6 @@
 # 工具箱
 
-基于 Vue 3 的本地优先开发者工具箱。数据处理在浏览器中完成，无需后端服务。
+基于 Vue 3 的本地优先开发者工具箱。工具输入由浏览器处理；生产版不加载远程内容位，不向内容服务发送会话或曝光数据。
 
 线上地址：<https://tool.7ys.top/>
 
@@ -15,6 +15,8 @@
 | 常用 | 时间戳与时区转换、随机密码、2FA 验证码、UUID v4 |
 
 JWT 工具解析 Header、Payload 和过期状态，不验证签名。
+
+AES 默认使用 Web Crypto 的 AES-GCM，每次生成随机 nonce；输出打包 nonce、密文和认证标签，解密不需要单独填写 IV。AES 密钥必须是准确的 16、24 或 32 字节；不要把普通口令当作原始密钥。CBC、ECB 等旧模式和 DES/3DES 仅用于兼容，非 ECB 模式必须手动提供 IV。MD5、SHA-1 仅用于遗留校验，不用于密码存储、签名或安全完整性校验。
 
 2FA 工具使用账号设置两步验证时提供的 Base32 密钥，在浏览器本地生成 6 位 TOTP 验证码（HMAC-SHA-1，每 30 秒刷新）。密钥不上传、不保存；请确保设备时间准确。
 
@@ -63,7 +65,7 @@ JSON、YAML、Base64、文本处理和 Diff 使用统一工作区：
 
 ## 本地开发
 
-需要 Node.js 18+ 和 npm；当前 CI 使用 Node.js 18。依赖版本以 `package-lock.json` 为准。
+需要 Node.js 24 LTS 和 npm；依赖版本以 `package-lock.json` 为准。
 
 ```bash
 git clone https://github.com/yisonli/dev_tools.git
@@ -77,6 +79,8 @@ npm run dev
 ```bash
 npm run dev -- --port 5178
 ```
+
+仅在开发服务器中，显式设置 `VITE_CONTENT_API_URL` 可预览内容位。启用后首页会向所配置的服务发送会话、素材互动及曝光请求，可能携带该服务的 Cookie，不发送工具输入。`VITE_*` 是浏览器可见配置，不能存放密钥。
 
 ## 构建与部署
 
@@ -98,6 +102,8 @@ npm run preview -- --base /dev_tools/
 
 仓库的 Pages 来源应设置为 **GitHub Actions**。推送到 `main` 会触发 `.github/workflows/deploy.yml`，构建独立域名版本并部署；自定义域名在仓库 Pages 设置中配置，DNS 的 CNAME 指向对应的 GitHub Pages 域名；校验通过后启用 HTTPS。
 
+生产构建内置 CSP 和 `no-referrer` 页面策略。GitHub Pages 不支持由仓库设置任意响应头；如在可配置的托管平台部署，请添加 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`，并用响应头发送等效 CSP（可额外加 `frame-ancestors 'none'`）。
+
 ## 测试
 
 ```bash
@@ -110,7 +116,7 @@ npm run test:e2e:project
 - `npm test` 检查数据正确性和处理边界。
 - `test:e2e` 构建并验证根路径版本；`test:e2e:project` 构建并验证 `/dev_tools/` 版本。
 - 浏览器测试自行启动和关闭预览服务，默认端口分别为 4173、4174。可用 `E2E_BASE_URL` 指定已有服务，用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定本机 Chromium / Chrome。
-- PR 检查运行数据测试和两种部署路径的浏览器回归。测试报告及构建产物不纳入 Git。
+- PR 检查运行依赖审计、Git 历史与构建产物凭据扫描、数据测试及两种部署路径的浏览器回归。测试报告及构建产物不纳入 Git。
 
 ## 常见问题
 

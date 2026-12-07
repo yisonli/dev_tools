@@ -7,7 +7,7 @@ const privateKey = '1d'.padStart(64, '0')
 const publicKey = sm2.getPublicKeyFromPrivateKey(privateKey)
 const message = 'SM2 格式联调'
 
-test('页面默认模式输出 CloudVeil 所需的 04 + C1C3C2', () => {
+test('默认密文带 04 前缀并按 C1C3C2 拼接', () => {
   for (const key of [publicKey.toUpperCase(), publicKey.slice(2)]) {
     const cipher = sm2EncryptFull(message, key, { cipherEncoding: 'auto' })
     assert.match(cipher, /^04[0-9a-f]+$/)
@@ -59,4 +59,14 @@ test('ASN.1 坐标按 DER 最短形式编码并恢复为 32 字节', () => {
   assert.equal(sm2DecryptFull(encrypted, privateKey), longMessage)
   const tampered = encrypted.slice(0, -2) + (encrypted.endsWith('00') ? '01' : '00')
   assert.throws(() => sm2DecryptFull(tampered, privateKey), /校验失败/)
+})
+
+test('SM2 签名绑定原文和用户标识，支持 raw 和 DER', () => {
+  for (const der of [false, true]) {
+    const options = { der, hash: true, userId: 'dev-tools-test' }
+    const sig = sm2.doSignature(message, privateKey, options)
+    assert.equal(sm2.doVerifySignature(message, sig, publicKey, options), true)
+    assert.equal(sm2.doVerifySignature(message + '!', sig, publicKey, options), false)
+    assert.equal(sm2.doVerifySignature(message, sig, publicKey, { ...options, userId: 'different' }), false)
+  }
 })

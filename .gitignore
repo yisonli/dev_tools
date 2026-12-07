@@ -65,9 +65,12 @@ typings/
 
 # dotenv environment variables file
 .env
-.env.test
-.env.local
-.env.production
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache

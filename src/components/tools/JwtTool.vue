@@ -33,7 +33,7 @@ export default {
       return [
         { label: '算法', value: this.header?.alg || '未声明' },
         { label: '主题', value: this.payload.sub || '未声明' },
-        { label: '状态', value: !expiration ? '未声明过期时间' : expiration > new Date() ? '有效期内' : '已过期' },
+        { label: '过期时间（未验签）', value: !expiration ? '未声明过期时间' : expiration > new Date() ? '尚未到期' : '已过期' }
       ]
     },
   },

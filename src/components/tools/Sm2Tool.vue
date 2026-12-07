@@ -18,7 +18,7 @@
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">
               公钥 (Public Key)
-              <span class="text-xs text-gray-500">十六进制，可直接粘贴 CloudVeil 返回的 secret</span>
+              <span class="text-xs text-gray-500">十六进制格式</span>
             </label>
             <textarea
               v-model="publicKey"
@@ -250,7 +250,7 @@
         <h4 class="font-semibold text-blue-800 mb-2">使用说明：</h4>
         <ul class="text-sm text-blue-700 space-y-1">
           <li>• SM2是中国国密标准，基于椭圆曲线的非对称加密算法</li>
-          <li>• <strong>CloudVeil OpenAPI 登录</strong>：粘贴 getSecret 返回的 data.secret，使用默认配置（自动检测、非压缩模式、C1C3C2）分别加密账号和密码，将两个结果填入 account 和 password。</li>
+          <li>• 默认输出带 04 前缀的非压缩点，密文按 C1C3C2 拼接。</li>
           <li>• 私钥使用 64 个十六进制字符。</li>
           <li>• 数字签名支持用户标识，默认为"1234567812345678"</li>
           <li>• 签名验证自动识别 raw R||S（128字符）和 ASN.1 DER 两种格式</li>
@@ -314,8 +314,7 @@ export default {
         this.publicKey = keypair.publicKey
         this.privateKey = keypair.privateKey
         this.showNotification('SM2密钥对生成成功')
-      } catch (error) {
-        console.error('密钥生成错误:', error)
+      } catch {
         this.showNotification('密钥生成失败', 'error')
       } finally {
         this.isGenerating = false
@@ -334,9 +333,8 @@ export default {
           pointMarshalMode: this.pointMarshalMode,
           cipherSplicing: this.cipherSplicing
         })
-      } catch (error) {
-        console.error('加密错误:', error)
-        this.encryptError = '加密失败：' + error.message
+      } catch {
+        this.encryptError = '加密失败：请检查公钥和加密参数。'
         this.encryptedText = ''
       }
     },
@@ -353,9 +351,8 @@ export default {
           pointMarshalMode: this.pointMarshalMode,
           cipherSplicing: this.cipherSplicing
         })
-      } catch (error) {
-        console.error('解密错误:', error)
-        this.decryptError = '解密失败：' + error.message
+      } catch {
+        this.decryptError = '解密失败：请检查密钥、密文和格式。'
         this.decryptedText = ''
       }
     },
@@ -368,10 +365,9 @@ export default {
           return
         }
         const userIdToUse = this.userId || '1234567812345678'
-        this.signature = sm2.doSignature(this.signText, this.privateKey, { userId: userIdToUse })
-      } catch (error) {
-        console.error('签名错误:', error)
-        this.signError = '签名失败：' + error.message
+        this.signature = sm2.doSignature(this.signText, this.privateKey, { hash: true, userId: userIdToUse })
+      } catch {
+        this.signError = '签名失败：请检查私钥和输入。'
         this.signature = ''
       }
     },
@@ -388,12 +384,12 @@ export default {
         // 自动检测签名格式：raw (128字符) 或 ASN.1 DER (>128字符)
         const sigFormat = detectSignatureFormat(this.verifySignature.trim())
         this.verifyResult = sm2.doVerifySignature(this.verifyText, this.verifySignature.trim(), this.publicKey, {
+          hash: true,
           userId: userIdToUse,
           der: sigFormat === 'der'
         })
-      } catch (error) {
-        console.error('验证错误:', error)
-        this.verifyError = '验证失败：' + error.message
+      } catch {
+        this.verifyError = '验证失败：请检查公钥和签名格式。'
         this.verifyResult = false
       }
     },
@@ -427,21 +423,21 @@ export default {
       try {
         await navigator.clipboard.writeText(this.encryptedText)
         this.showNotification('加密结果已复制')
-      } catch (e) { console.error(e) }
+      } catch { this.showNotification('复制失败', 'error') }
     },
 
     async copyDecrypted() {
       try {
         await navigator.clipboard.writeText(this.decryptedText)
         this.showNotification('解密结果已复制')
-      } catch (e) { console.error(e) }
+      } catch { this.showNotification('复制失败', 'error') }
     },
 
     async copySignature() {
       try {
         await navigator.clipboard.writeText(this.signature)
         this.showNotification('签名已复制')
-      } catch (e) { console.error(e) }
+      } catch { this.showNotification('复制失败', 'error') }
     },
 
     showNotification(message, type = 'success') {

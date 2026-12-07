@@ -24,7 +24,6 @@
                 type="text"
                 placeholder="请输入正则表达式..."
                 class="input-field font-mono"
-                @input="testRegex"
               />
               <div class="absolute right-2 top-1/2 transform -translate-y-1/2">
                 <span class="text-gray-400 font-mono">/</span>
@@ -48,7 +47,6 @@
                   :value="flag.value"
                   type="checkbox"
                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  @change="testRegex"
                 />
                 <span class="ml-2 text-sm">
                   <code class="font-mono bg-gray-100 px-1 rounded">{{ flag.value }}</code>
@@ -67,7 +65,6 @@
               v-model="testText"
               placeholder="请输入要测试的文本..."
               class="textarea-field h-32"
-              @input="testRegex"
             ></textarea>
           </div>
 
@@ -99,7 +96,7 @@
             <div class="flex items-center">
               <div 
                 class="w-3 h-3 rounded-full mr-2"
-                :class="isMatched ? 'bg-green-500' : hasRegex ? 'bg-red-500' : 'bg-gray-300'"
+                :class="isMatched ? 'bg-green-500' : regexError ? 'bg-red-500' : 'bg-gray-300'"
               ></div>
               <span class="font-medium">
                 {{ matchStatusText }}
@@ -109,6 +106,9 @@
               </span>
             </div>
           </div>
+          <p v-if="result?.matchesCapped" class="text-sm text-amber-800 mt-1">
+            匹配详情达到显示上限，仅显示部分结果。
+          </p>
 
           <!-- 匹配详情 -->
           <div v-if="matches.length > 0">
@@ -126,22 +126,26 @@
                     匹配 {{ index + 1 }}
                   </span>
                   <span class="text-xs text-green-600">
-                    位置: {{ match.index }} - {{ match.index + match[0].length - 1 }}
+                    位置: [{{ match.start }}, {{ match.end }})
                   </span>
                 </div>
                 <div class="font-mono text-sm bg-white p-2 rounded border">
-                  "{{ match[0] }}"
+                  "{{ match.text }}"
                 </div>
-                <div v-if="match.length > 1" class="mt-2">
+                <div v-if="match.groups.length" class="mt-2">
                   <div class="text-xs text-green-700 mb-1">捕获组:</div>
                   <div class="space-y-1">
                     <div
-                      v-for="(group, groupIndex) in match.slice(1)"
+                      v-for="(group, groupIndex) in match.groups"
                       :key="groupIndex"
                       class="text-xs"
                     >
                       <span class="text-green-600">组{{ groupIndex + 1 }}:</span>
-                      <span class="font-mono bg-white px-1 rounded">"{{ group || '(未捕获)' }}"</span>
+                      <template v-if="group">
+                        <span class="font-mono bg-white px-1 rounded">"{{ group.text }}"</span>
+                        <span class="text-green-600"> [{{ group.start }}, {{ group.end }})</span>
+                      </template>
+                      <span v-else class="font-mono bg-white px-1 rounded">(未捕获)</span>
                     </div>
                   </div>
                 </div>
@@ -154,10 +158,13 @@
             <label class="block text-sm font-medium text-gray-700 mb-2">
               高亮显示
             </label>
-            <div
-              class="p-3 bg-gray-50 border rounded font-mono text-sm whitespace-pre-wrap"
-              v-html="highlightedText"
-            ></div>
+            <div class="p-3 bg-gray-50 border rounded font-mono text-sm whitespace-pre-wrap">
+              <template v-for="segment in highlightSegments" :key="segment.start">
+                <mark v-if="segment.highlight" class="bg-yellow-200 rounded px-1">{{ segment.text }}</mark>
+                <span v-else>{{ segment.text }}</span>
+              </template>
+            </div>
+            <p v-if="previewTruncated" class="text-sm text-amber-800 mt-1">仅预览测试文本的开头。</p>
           </div>
         </div>
       </div>
@@ -175,7 +182,6 @@
               type="text"
               placeholder="输入替换文本（支持 $1, $2 等引用捕获组）"
               class="input-field"
-              @input="performReplace"
             />
           </div>
           <div class="lg:col-span-2">
@@ -188,6 +194,9 @@
               class="textarea-field h-24 bg-white font-mono text-sm"
               placeholder="替换结果将显示在这里..."
             ></textarea>
+            <p v-if="result?.replacementCapped" class="text-sm text-amber-800 mt-1">
+              替换结果过长，未生成可复制或应用的结果。
+            </p>
           </div>
         </div>
         <div class="mt-3 flex space-x-2">
@@ -201,7 +210,7 @@
           <button
             @click="replaceInOriginal"
             class="btn btn-secondary text-sm"
-            :disabled="!replacedText"
+            :disabled="!canApplyReplacement"
           >
             应用到测试文本
           </button>
@@ -224,10 +233,9 @@
                   placeholder="分割限制（0为无限制）"
                   class="input-field flex-1"
                   min="0"
-                  @input="performSplit"
                 />
                 <button
-                  @click="performSplit"
+                  @click="scheduleRegex()"
                   class="btn btn-secondary text-sm"
                 >
                   分割
@@ -251,6 +259,9 @@
                 无分割结果
               </div>
             </div>
+            <p v-if="result?.splitCapped" class="text-sm text-amber-800 mt-1">
+              分割结果达到显示上限，仅显示部分结果。
+            </p>
           </div>
         </div>
       </div>
@@ -285,16 +296,28 @@
           <li>• 支持JavaScript标准正则表达式语法</li>
           <li>• i: 忽略大小写，g: 全局匹配，m: 多行模式，s: 单行模式</li>
           <li>• 替换支持 $1, $2 等捕获组引用</li>
-          <li>• 高亮显示所有匹配项和捕获组</li>
+          <li>• 高亮显示匹配项；匹配与捕获组位置以 UTF-16 代码单元计，结束位置不包含在内</li>
           <li>• 提供常用正则模板快速开始</li>
           <li>• 实时分析正则表达式复杂度</li>
+          <li>• 为保持页面响应，计算有时间与大小限制；超限时会显示提示</li>
         </ul>
       </div>
     </div>
+    <div
+      v-if="notification"
+      role="status"
+      class="fixed top-4 right-4 text-white px-4 py-2 rounded-lg shadow-lg z-50"
+      :class="notificationError ? 'bg-red-500' : 'bg-green-500'"
+    >{{ notification }}</div>
   </div>
 </template>
 
 <script>
+import { markRaw } from 'vue'
+import { regexInputError, regexLimits } from '../../workers/regexLimits.js'
+
+const emptyResults = Object.freeze([])
+
 export default {
   name: 'RegexTool',
   data() {
@@ -303,11 +326,15 @@ export default {
       testText: '',
       selectedFlags: ['g', 'm'],
       regexError: '',
-      matches: [],
       replaceText: '',
-      replacedText: '',
       splitLimit: 0,
-      splitResults: [],
+      pending: false,
+      result: null,
+      regexJob: null,
+      notification: '',
+      notificationError: false,
+      notificationTimer: null,
+      disposed: false,
       
       regexFlagOptions: [
         { value: 'g', label: '全局匹配' },
@@ -403,240 +430,167 @@ export default {
     regexFlags() {
       return this.selectedFlags.join('')
     },
-    
+    regexInput() {
+      return {
+        pattern: this.regexPattern,
+        flags: this.regexFlags,
+        text: this.testText,
+        replacement: this.replaceText,
+        splitLimit: this.splitLimit
+      }
+    },
     hasRegex() {
-      return this.regexPattern.trim() !== ''
+      return this.regexPattern.length <= regexLimits.pattern && this.regexPattern.trim() !== ''
     },
-    
+    matches() {
+      return this.result?.matches ?? emptyResults
+    },
+    splitResults() {
+      return this.result?.splitResults ?? emptyResults
+    },
+    replacedText() {
+      return this.result?.replacedText ?? ''
+    },
+    canApplyReplacement() {
+      return !!this.result && !!this.testText && !this.result.replacementCapped
+    },
     isMatched() {
-      return this.matches.length > 0
+      return this.result?.matched ?? false
     },
-    
     matchStatusText() {
+      if (this.regexError) return '无法完成正则表达式测试'
       if (!this.hasRegex) return '等待输入正则表达式'
-      if (this.regexError) return '正则表达式语法错误'
+      if (this.pending) return '正在处理…'
       if (!this.testText) return '等待输入测试文本'
       return this.isMatched ? '匹配成功' : '无匹配项'
     },
-    
     matchStatusClass() {
-      if (!this.hasRegex || !this.testText) return 'bg-gray-50 border-gray-200'
       if (this.regexError) return 'bg-red-50 border-red-200'
+      if (this.pending || !this.hasRegex || !this.testText) return 'bg-gray-50 border-gray-200'
       return this.isMatched ? 'bg-green-50 border-green-200' : 'bg-yellow-50 border-yellow-200'
     },
-    
-    highlightedText() {
-      if (!this.testText) {
-        return ''
-      }
-      
-      if (!this.hasRegex || this.regexError || this.matches.length === 0) {
-        return this.escapeHtml(this.testText)
-      }
-      
-      // 创建一个字符数组来处理
-      const chars = [...this.testText]
-      const highlights = new Array(chars.length).fill(false)
-      
-      // 标记所有需要高亮的字符位置
-      this.matches.forEach(match => {
-        for (let i = match.index; i < match.index + match[0].length; i++) {
-          highlights[i] = true
-        }
-      })
-      
-      // 构建最终的HTML字符串
-      let result = ''
-      let inHighlight = false
-      
-      for (let i = 0; i < chars.length; i++) {
-        const shouldHighlight = highlights[i]
-        
-        if (shouldHighlight && !inHighlight) {
-          // 开始高亮
-          result += '<mark class="bg-yellow-200 rounded px-1">'
-          inHighlight = true
-        } else if (!shouldHighlight && inHighlight) {
-          // 结束高亮
-          result += '</mark>'
-          inHighlight = false
-        }
-        
-        // 添加转义后的字符
-        result += this.escapeHtml(chars[i])
-      }
-      
-      // 如果最后还在高亮状态，需要关闭标签
-      if (inHighlight) {
-        result += '</mark>'
-      }
-      
-      return result
+    previewTruncated() {
+      return this.testText.length > regexLimits.text
     },
-    
-    regexAnalysis() {
-      if (!this.hasRegex || this.regexError) return null
-      
-      const pattern = this.regexPattern
-      return {
-        length: pattern.length,
-        groups: (pattern.match(/\(/g) || []).length,
-        quantifiers: (pattern.match(/[*+?{}]/g) || []).length,
-        charClasses: (pattern.match(/\[.*?\]/g) || []).length
+    highlightSegments() {
+      // RegExp offsets are UTF-16; slice the same string rather than iterating its code points.
+      let length = Math.min(this.testText.length, regexLimits.text)
+      if (this.previewTruncated && this.testText.codePointAt(length - 1) > 0xffff) length--
+      const text = this.testText.slice(0, length)
+      const segments = []
+      let cursor = 0
+      const append = (start, end, highlight) => {
+        if (start < end) segments.push({ start, text: text.slice(start, end), highlight })
       }
+      let highlightStart = -1
+      for (const { start, end } of this.matches) {
+        if (start === end) continue
+        if (start === cursor && highlightStart >= 0) {
+          cursor = end
+          continue
+        }
+        if (highlightStart >= 0) append(highlightStart, cursor, true)
+        append(cursor, start, false)
+        highlightStart = start
+        cursor = end
+      }
+      if (highlightStart >= 0) append(highlightStart, cursor, true)
+      append(cursor, text.length, false)
+      return segments
+    },
+    regexAnalysis() {
+      return this.result?.analysis
     }
   },
+  watch: {
+    regexInput: 'scheduleRegex'
+  },
   methods: {
-    testRegex() {
-      this.matches = []
-      this.regexError = ''
-      
-      if (!this.hasRegex || !this.testText) {
-        this.performReplace()
-        this.performSplit()
-        return
+    cancelRegex() {
+      const job = this.regexJob
+      if (!job) return
+      this.regexJob = null
+      clearTimeout(job.timer)
+      if (job.worker) {
+        job.worker.onmessage = job.worker.onerror = job.worker.onmessageerror = null
+        job.worker.terminate()
       }
-      
+    },
+    scheduleRegex() {
+      this.cancelRegex()
+      this.result = null
+      this.pending = false
+      const request = this.regexInput
+      this.regexError = regexInputError(request)
+      if (this.regexError || !this.hasRegex) return
+
+      const job = markRaw({ timer: null, worker: null })
+      this.regexJob = job
+      this.pending = true
+      job.timer = setTimeout(() => this.runRegex(job, request), regexLimits.debounceMs)
+    },
+    runRegex(job, request) {
+      if (this.regexJob !== job || this.regexInput !== request) return
+      const deadline = performance.now() + regexLimits.timeoutMs
+      const timeoutError = '正则表达式处理超时，请简化表达式或缩短测试文本。'
+      const workerError = '无法在后台处理正则表达式，请使用支持模块 Worker 和匹配索引的浏览器。'
+      const finish = (error, result) => {
+        if (this.regexJob !== job || this.regexInput !== request) return
+        this.cancelRegex()
+        this.pending = false
+        this.regexError = error || ''
+        this.result = result ? Object.freeze(result) : null
+      }
+
       try {
-        const regex = new RegExp(this.regexPattern, this.regexFlags)
-        const matches = []
-        
-        if (this.selectedFlags.includes('g')) {
-          // 使用 String.matchAll 方法更可靠
-          try {
-            const matchIterator = this.testText.matchAll(regex)
-            for (const match of matchIterator) {
-              matches.push({
-                ...match,
-                index: match.index
-              })
-            }
-          } catch (e) {
-            // 如果 matchAll 失败，回退到传统方法
-            let match
-            regex.lastIndex = 0 // 重置正则表达式状态
-            while ((match = regex.exec(this.testText)) !== null) {
-              matches.push({
-                ...match,
-                index: match.index
-              })
-              
-              // 防止无限循环
-              if (match[0] === '') {
-                regex.lastIndex = match.index + 1
-              }
-              
-              // 安全退出
-              if (regex.lastIndex > this.testText.length) {
-                break
-              }
-            }
-          }
-        } else {
-          const match = regex.exec(this.testText)
-          if (match) {
-            matches.push({
-              ...match,
-              index: match.index
-            })
-          }
+        // A dedicated Worker can be terminated even while native RegExp is busy.
+        const worker = new Worker(new URL('../../workers/regexWorker.js', import.meta.url), { type: 'module' })
+        job.worker = worker
+        job.timer = setTimeout(() => finish(timeoutError), Math.max(0, deadline - performance.now()))
+        worker.onmessage = ({ data }) => {
+          if (performance.now() >= deadline) finish(timeoutError)
+          else finish(data.error, data.result)
         }
-        
-        this.matches = matches
-        this.performReplace()
-        this.performSplit()
-        
-      } catch (error) {
-        this.regexError = error.message
+        worker.onerror = () => finish(workerError)
+        worker.onmessageerror = () => finish(workerError)
+        worker.postMessage(request)
+      } catch {
+        finish(workerError)
       }
     },
-    
-    performReplace() {
-      this.replacedText = ''
-      
-      if (!this.hasRegex || !this.testText || this.regexError) return
-      
-      try {
-        const regex = new RegExp(this.regexPattern, this.regexFlags)
-        this.replacedText = this.testText.replace(regex, this.replaceText)
-      } catch (error) {
-        this.replacedText = '替换错误: ' + error.message
-      }
-    },
-    
-    performSplit() {
-      this.splitResults = []
-      
-      if (!this.hasRegex || !this.testText || this.regexError) return
-      
-      try {
-        const regex = new RegExp(this.regexPattern, this.regexFlags.replace('g', ''))
-        const limit = this.splitLimit > 0 ? this.splitLimit : undefined
-        this.splitResults = this.testText.split(regex, limit)
-      } catch (error) {
-        console.error('分割错误:', error)
-      }
-    },
-    
     loadTemplate(template) {
       this.regexPattern = template.pattern
-      // 保持用户设置的默认flags，不被模板覆盖
-      // this.selectedFlags = template.flags || []
+      // Preserve the user's chosen flags when loading a template.
       this.testText = template.testText || ''
       this.replaceText = ''
-      this.testRegex()
     },
-    
     replaceInOriginal() {
-      if (this.replacedText && !this.replacedText.startsWith('替换错误')) {
-        this.testText = this.replacedText
-        this.testRegex()
-      }
+      if (this.canApplyReplacement) this.testText = this.replacedText
     },
-    
-    escapeHtml(text) {
-      if (!text) return ''
-      return text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-    },
-    
     async copyText(text) {
       if (!text) return
-      
       try {
         await navigator.clipboard.writeText(text)
         this.showNotification('已复制到剪贴板')
-      } catch (error) {
-        console.error('复制失败:', error)
-        this.showNotification('复制失败', 'error')
+      } catch {
+        this.showNotification('复制失败', true)
       }
     },
-    
-    showNotification(message, type = 'success') {
-      const notification = document.createElement('div')
-      notification.textContent = message
-      const bgColor = type === 'success' ? 'bg-green-500' : 'bg-red-500'
-      notification.className = `fixed top-4 right-4 ${bgColor} text-white px-4 py-2 rounded-lg shadow-lg z-50`
-      document.body.appendChild(notification)
-      
-      setTimeout(() => {
-        if (document.body.contains(notification)) {
-          document.body.removeChild(notification)
-        }
-      }, 2000)
+    showNotification(message, error = false) {
+      if (this.disposed) return
+      clearTimeout(this.notificationTimer)
+      this.notification = message
+      this.notificationError = error
+      this.notificationTimer = setTimeout(() => { this.notification = '' }, 2000)
     }
   },
   mounted() {
-    // 加载默认示例
     this.loadTemplate(this.regexTemplates[0])
-    // 确保初始化后立即测试
-    this.$nextTick(() => {
-      this.testRegex()
-    })
+  },
+  beforeUnmount() {
+    this.disposed = true
+    this.cancelRegex()
+    clearTimeout(this.notificationTimer)
   }
 }
 </script>
